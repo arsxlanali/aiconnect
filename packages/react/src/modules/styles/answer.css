@@ -45,9 +45,16 @@
 }
 
 /* Arabic has no italic, so its emphasised words stand upright and heavier than the words around them, `bolder`
-   rather than a fixed weight so they stand out inside bold words too. */
-.aic-answer em[data-arabic] {
+   rather than a fixed weight so they are never lighter than bold words around them. Inside bold words and headings
+   the difference shows only as far as the font has a heavier face. :where() keeps the weight of the selector
+   without the mark, so a site's own rule on `.aic-answer em` loaded after this stylesheet still wins. */
+.aic-answer em:where([data-arabic]) {
   font-style: normal;
+  font-weight: bolder;
+}
+
+/* Bold words inside them are heavier in turn, where the 700 of bold words is the weight they already have. */
+.aic-answer :where(em[data-arabic]) strong {
   font-weight: bolder;
 }
 
@@ -328,6 +335,6 @@
 }
 
 /* Arabic letters stay upright here too, and the muted colour alone sets the answer apart. */
-.aic-answer[data-blocked][data-arabic] {
+.aic-answer[data-blocked]:where([data-arabic]) {
   font-style: normal;
 }

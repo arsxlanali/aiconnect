@@ -38,7 +38,8 @@ test('emphasised words that hold Arabic letters are marked, the other scripts ar
 });
 
 test('a stopped answer in Arabic is marked, one in English and an answer that was not stopped are not', () => {
-  assert.match(draw('اسأل عمّا تبحث عنه هنا.', true), /^<div class="aic-answer" data-blocked="true" data-arabic="true">/);
+  const arabic = 'اسأل عمّا تبحث عنه هنا.';
+  assert.match(draw(arabic, true), /^<div class="aic-answer" data-blocked="true" data-arabic="true">/);
   assert.match(draw('Ask about this site.', true), /^<div class="aic-answer" data-blocked="true">/);
-  assert.match(draw('اسأل عمّا تبحث عنه هنا.'), /^<div class="aic-answer">/);
+  assert.match(draw(arabic), /^<div class="aic-answer">/);
 });
