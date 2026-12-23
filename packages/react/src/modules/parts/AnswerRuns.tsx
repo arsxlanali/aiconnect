@@ -3,17 +3,24 @@
 // labelled with its address carries dir="ltr", which also isolates it, so an address reads host first in a Hebrew
 // answer and a U+202E that the answer writes before it leaves the address in its written order. Its segments in
 // another script are drawn in a <bdi>, which isolates them with no invisible character in the text a visitor copies.
+// Emphasised words that hold Arabic letters are marked, so the styles draw them upright and heavier.
 
 import type { ReactNode } from 'react';
 import { onSite } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
+import { hasArabicLetters } from './arabicLetters.ts';
+import { runsText } from './textDirection.ts';
 
 function Run({ run }: { run: InlineRun }) {
   switch (run.kind) {
     case 'strong':
       return <strong><Runs runs={run.runs} caret={null} /></strong>;
     case 'em':
-      return <em><Runs runs={run.runs} caret={null} /></em>;
+      return (
+        <em data-arabic={hasArabicLetters(runsText(run.runs)) || undefined}>
+          <Runs runs={run.runs} caret={null} />
+        </em>
+      );
     case 'code':
       return <code>{run.text}</code>;
     case 'link': {

@@ -44,6 +44,13 @@
   font-weight: 700;
 }
 
+/* Arabic has no italic, so its emphasised words stand upright and heavier than the words around them, `bolder`
+   rather than a fixed weight so they stand out inside bold words too. */
+.aic-answer em[data-arabic] {
+  font-style: normal;
+  font-weight: bolder;
+}
+
 /* The indent for the numbers and bullets is the item's margin, on the start side of the list. */
 .aic-answer :is(ul, ol) {
   display: grid;
@@ -318,4 +325,9 @@
 .aic-answer[data-blocked] {
   color: var(--aic-muted);
   font-style: italic;
+}
+
+/* Arabic letters stay upright here too, and the muted colour alone sets the answer apart. */
+.aic-answer[data-blocked][data-arabic] {
+  font-style: normal;
 }
