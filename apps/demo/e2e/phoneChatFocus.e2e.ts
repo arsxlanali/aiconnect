@@ -1,7 +1,7 @@
 // The keyboard in the side panel and the popup on a phone, where they cover the whole screen. Tab and Shift and Tab go
-// round the chat and never reach the page hidden behind it, and the chat says it is modal, so a screen reader leaves
-// that page out too. On a wider screen the page beside the chat stays usable, so Tab goes on to it. A chat that comes
-// to cover the screen while the focus is on the page, as one open from the start, takes the focus.
+// round the chat and never reach the page hidden behind it, and that page is inert, so a screen reader leaves it out
+// too, as behind the full page mode. On a wider screen the page beside the chat stays usable, so Tab goes on to it. A
+// chat that comes to cover the screen while the focus is on the page, as one open from the start, takes the focus.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -100,4 +100,93 @@ test('panel: one open from the start beside the page leaves the focus on the pag
   await expect(page.locator('.aic-panel')).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Before' })).toBeFocused();
+});
+
+// The names of the buttons the browser gives a screen reader.
+async function readableButtons(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send('Accessibility.getFullAXTree');
+  await session.detach();
+  return nodes.filter((node) => !node.ignored && node.role?.value === 'button').map((node) => node.name?.value);
+}
+
+const inertOnes = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[inert]')].map(({ id }) => id));
+
+for (const { form, button, layer } of [...FORMS, { form: 'page', button: '.aic-launcher', layer: '.aic-page' }]) {
+  test(`${form}: a screen reader reads the chat alone on a phone, and the page again once it closes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await openSite(page, `<main><aiconnect-chat variant="${form}"></aiconnect-chat><button>Beside</button></main>`
+      + '<button inert>Off</button>');
+    await page.locator(button).click();
+    await expect(page.locator(layer)).toBeVisible();
+    await expect.poll(() => readableButtons(page)).not.toContain('Before');
+    const open = await readableButtons(page);
+    expect(open).toContain('Close');
+    expect(open).not.toContain('After');
+    expect(open).not.toContain('Beside');
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator(button)).toBeFocused();
+    const closed = await readableButtons(page);
+    expect(closed).toEqual(expect.arrayContaining(['Before', 'Beside', 'After']));
+    // The site's own inert stays.
+    expect(closed).not.toContain('Off');
+  });
+}
+
+test('what the site adds behind the chat is out of reach, and what it opens over the chat is not', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openSite(page, '<aiconnect-chat variant="panel"></aiconnect-chat>'
+    + '<div id="site"><button>Shop</button><div id="toast" popover="manual"><button>Undo</button></div>'
+    + '<dialog id="ask"><button>Confirm</button></dialog></div>');
+  await page.locator('.aic-launcher').click();
+  await expect.poll(() => readableButtons(page)).not.toContain('Shop');
+
+  await page.evaluate(() => {
+    const next = document.createElement('button');
+    next.textContent = 'Next page';
+    document.body.append(next);
+  });
+  expect(await readableButtons(page)).not.toContain('Next page');
+
+  await page.evaluate(() => document.querySelector<HTMLElement>('#toast')?.showPopover());
+  await expect.poll(() => readableButtons(page)).toContain('Undo');
+  expect(await readableButtons(page)).not.toContain('Shop');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.evaluate(() => document.querySelector<HTMLElement>('#toast')?.hidePopover());
+  await expect.poll(() => inertOnes(page)).toContain('site');
+
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('#ask')?.showModal());
+  // Pressed with the mouse itself: Playwright's click() refuses any element under an `inert` one, which the browser's
+  // modal dialog escapes.
+  const ask = page.getByRole('button', { name: 'Confirm' });
+  await ask.evaluate((node) => node.addEventListener('click', () => {
+    node.textContent = 'Confirmed';
+  }));
+  const box = await ask.boundingBox();
+  await page.mouse.click((box?.x ?? 0) + 5, (box?.y ?? 0) + 5);
+  await expect.poll(() => readableButtons(page)).toContain('Confirmed');
+});
+
+test('a chat opened over another is usable, and the page comes back once both are closed', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openSite(page, '<aiconnect-chat id="first" variant="panel"></aiconnect-chat>'
+    + '<aiconnect-chat id="second" variant="page"></aiconnect-chat>');
+  const setOpen = (id: string, open: boolean) => page.locator(id).evaluate(
+    (chat, value) => chat.toggleAttribute('open', value), open);
+  await page.locator('#first .aic-launcher').click();
+  await expect.poll(() => inertOnes(page)).toContain('second');
+  await setOpen('#second', true);
+  await expect.poll(() => inertOnes(page)).toContain('first');
+  expect(await inertOnes(page)).not.toContain('second');
+  await page.locator('#second .aic-field-input').fill('Hello');
+
+  await setOpen('#second', false);
+  await expect.poll(() => inertOnes(page)).toContain('second');
+  expect(await inertOnes(page)).not.toContain('first');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#first .aic-panel')).toBeHidden();
+  await expect.poll(() => inertOnes(page)).toEqual([]);
 });

@@ -2,8 +2,9 @@
 // open layer in the browser's top layer (topLayer.ts); Escape to close, which the connect window takes first while it
 // is open; the page held behind the module while it covers the screen (pageLock.ts), where the browser's close
 // watcher takes Back on a phone and Escape (closeRequest.ts); focus moved into the module on open, kept inside while
-// the module covers the screen (useFocusTrap.ts) and moved back to the module's button on close. A module keeps
-// whether it is open beside its conversation, and opens again on the next page where it leaves that page usable.
+// the module covers the screen (useFocusTrap.ts), with the page behind it out of reach (pageBehind.ts), and moved back
+// to the module's button on close. A module keeps whether it is open beside its conversation, and opens again on the
+// next page where it leaves that page usable.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -12,6 +13,7 @@ import { hasCloseWatcher, useCloseRequest } from './closeRequest.ts';
 import { escapeOwnedElsewhere } from './escapeOwner.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
+import { usePageBehind } from './pageBehind.ts';
 import { useCoveringLayer } from './pageLock.ts';
 import { useFocusTrap } from './useFocusTrap.ts';
 import { useTopLayer } from './topLayer.ts';
@@ -155,6 +157,8 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
   useFocusInside(open && covers, { layerRef, fieldRef });
+  // After the focus moved, since an element made inert loses the focus the module gives back on close.
+  usePageBehind(layerRef, open && covers);
   const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
   return { open, covers, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }
