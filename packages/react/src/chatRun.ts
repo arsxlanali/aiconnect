@@ -19,9 +19,11 @@ import type {
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
+import { withInterruptedResults } from './interruptedCalls.ts';
 import { failureText } from './messages.ts';
 import type { FailureMessages, ModuleMessages } from './messages.ts';
 import { recordedGuard, recordedSession, RunRecord } from './runRecord.ts';
+import { withSettledCosigns } from './settledCosigns.ts';
 import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
@@ -155,6 +157,7 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
       keepBlock: (call, reason) => record.blocked(call, reason),
+      keepRequest: (call, approver) => record.cosigning(call, approver),
     }),
     ...(conversationId && { conversationId }),
   };
@@ -313,12 +316,16 @@ const withoutAllowAnyway = (turn: ChatTurn): ChatTurn => (turn.tools.some((activ
 
 // Opens the run's turn. A question's turn holds the messages from the end of the transcript on, since the run
 // before it has ended and written all it keeps, whatever its calls became: run, refused by a rule, declined,
-// interrupted or never started.
+// interrupted or never started. A call may still wait for its result there, left to a page that never asked the source
+// for it: React hid the chat and showed it again, or the visitor asked before the page connected. The question ends
+// that wait, so the call gets the interrupted result first. Without it the model would get a call with no result,
+// which Anthropic refuses with a 400.
 function openTurn({ setTurns, transcript, turnStarts }: SendContext, opening: TurnOpening): void {
   if ('continued' in opening) {
     setTurns((current) => updateLast(current, opening.continued));
     return;
   }
+  transcript.current = withInterruptedResults(transcript.current);
   turnStarts.current = [...turnStarts.current, transcript.current.length];
   setTurns((current) => [...current.map(withoutAllowAnyway), opening.asked]);
 }
@@ -363,9 +370,11 @@ function keptTurn(turn: ChatTurn, run: QuestionRun): ChatTurn {
 // stop leaves it (`keptTurn`).
 async function runAnswer(context: SendContext, answer: RunningAnswer, opening: TurnOpening,
   work: (run: QuestionRun) => Promise<void>): Promise<void> {
-  const { connection, guard, tools, approval, setFailure, conversationId } = context;
+  const { connection, guard, tools, approval, setFailure, conversationId, transcript, turns } = context;
   const { signal } = answer.controller;
   setFailure(null);
+  // The model reads what a second person decided since the last run, which reached the card alone.
+  transcript.current = withSettledCosigns(transcript.current, turns.current);
   openTurn(context, opening);
   const writes = runWrites(signal, context);
   const turn = lastTurnHooks(writes.updateTurn, guard);
